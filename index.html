@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Safar Admin</title>
+<style>
+:root{--y:#FFC400;--k:#111;--bg:#f7f6f1;--card:#fff;--ink:#111;--mut:#666;--line:#e6e3d8;--red:#d93025;--grn:#188038}
+@media (prefers-color-scheme:dark){:root{--bg:#111;--card:#1c1c1c;--ink:#f2f2f2;--mut:#9a9a9a;--line:#2c2c2c}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--k);color:#fff;padding:10px 16px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:5}
+header b{color:var(--y);font-size:20px;letter-spacing:.5px}
+header .sp{flex:1}
+nav{display:flex;gap:6px;overflow-x:auto;padding:10px 12px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:48px;z-index:4}
+nav button{border:0;background:transparent;color:var(--ink);padding:8px 14px;border-radius:20px;font-weight:600;white-space:nowrap;cursor:pointer}
+nav button.on{background:var(--y);color:var(--k)}
+nav .badge{background:var(--red);color:#fff;border-radius:10px;font-size:11px;padding:1px 6px;margin-left:4px}
+main{padding:14px;max-width:1100px;margin:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.stat .n{font-size:26px;font-weight:800}
+.stat .l{color:var(--mut);font-size:12.5px;font-weight:600}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row.sp{justify-content:space-between}
+.list{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.pill{display:inline-block;padding:2px 9px;border-radius:12px;font-size:12px;font-weight:700;background:var(--line)}
+.pill.ok{background:#d7f3de;color:#0b5d1e}.pill.warn{background:#fff0c2;color:#7a5200}.pill.bad{background:#fbd9d6;color:#9b1c13}
+button.b,.b{border:0;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer;background:var(--y);color:var(--k);font-size:14px}
+button.b.g{background:var(--line);color:var(--ink)}
+button.b.r{background:var(--red);color:#fff}
+button.b.gr{background:var(--grn);color:#fff}
+input,select,textarea{padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:15px;max-width:100%}
+input.full,textarea.full{width:100%}
+.muted{color:var(--mut);font-size:13px}
+h2{margin:6px 0 0}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-start;justify-content:center;overflow:auto;z-index:20;padding:20px 10px}
+.modal.on{display:flex}
+.modal .box{background:var(--card);border-radius:16px;padding:16px;max-width:640px;width:100%}
+.imgs{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:10px}
+.imgs img{width:100%;border-radius:10px;border:1px solid var(--line);cursor:zoom-in}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:4px 10px;font-size:14px;margin:10px 0}
+.kv div:nth-child(odd){color:var(--mut)}
+#login{max-width:360px;margin:12vh auto;padding:0 16px}
+#login .card{display:flex;flex-direction:column;gap:10px}
+.msg{padding:10px;border-radius:10px;background:#fbd9d6;color:#9b1c13;font-size:14px}
+.hide{display:none!important}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.chips button{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:5px 12px;border-radius:16px;cursor:pointer;font-weight:600}
+.chips button.on{background:var(--k);color:var(--y);border-color:var(--k)}
+</style>
+</head>
+<body>
+
+<div id="setup" class="hide" style="max-width:420px;margin:8vh auto;padding:0 16px">
+  <div class="card" style="display:flex;flex-direction:column;gap:10px">
+    <h2>Safar Admin setup</h2>
+    <div class="muted">Firebase Console &gt; Project settings &gt; General. Copy two values. Saved only in this browser.</div>
+    <input id="cfgKey" placeholder="Web API Key (apiKey)">
+    <input id="cfgProject" placeholder="Project ID (projectId)">
+    <button class="b" onclick="saveCfg()">Save</button>
+  </div>
+</div>
+
+<div id="login" class="hide">
+  <div class="card">
+    <h2><span style="color:var(--y)">Safar</span> Admin</h2>
+    <input id="em" type="email" placeholder="Admin email" autocomplete="username">
+    <input id="pw" type="password" placeholder="Password" autocomplete="current-password">
+    <div id="loginErr" class="msg hide"></div>
+    <button class="b" id="loginBtn">Sign in</button>
+    <button class="b g" onclick="resetCfg()">Change Firebase settings</button>
+  </div>
+</div>
+
+<div id="app" class="hide">
+  <header><b>SAFAR</b><span>Admin</span><span class="sp"></span><span id="who" class="muted"></span><button class="b g" id="out">Sign out</button></header>
+  <nav id="tabs"></nav>
+  <main id="view"></main>
+</div>
+
+<div class="modal" id="modal"><div class="box" id="box"></div></div>
+
+<script type="module">
+const CDN = 'https://www.gstatic.com/firebasejs/10.12.2/';
+const cfgRaw = (() => { try { return JSON.parse(localStorage.getItem('safarCfg') || 'null'); } catch (e) { return null; } })();
+const $ = (id) => document.getElementById(id);
+const show = (id) => $(id).classList.remove('hide');
+const hide = (id) => $(id).classList.add('hide');
+
+window.saveCfg = () => {
+  const apiKey = $('cfgKey').value.trim(), projectId = $('cfgProject').value.trim();
+  if (!apiKey || !projectId) return;
+  localStorage.setItem('safarCfg', JSON.stringify({ apiKey, projectId }));
+  location.reload();
+};
+window.resetCfg = () => { localStorage.removeItem('safarCfg'); location.reload(); };
+
+if (!cfgRaw) { show('setup'); throw new Error('needs setup'); }
+
+const { initializeApp } = await import(CDN + 'firebase-app.js');
+const A = await import(CDN + 'firebase-auth.js');
+const F = await import(CDN + 'firebase-firestore.js');
+const app = initializeApp({ apiKey: cfgRaw.apiKey, authDomain: cfgRaw.projectId + '.firebaseapp.com', projectId: cfgRaw.projectId });
+const auth = A.getAuth(app);
+const db = F.getFirestore(app);
+
+// ---------- helpers ----------
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = (n) => 'PKR ' + Math.round(Number(n) || 0);
+const ts = (v) => (v && v.toDate ? v.toDate() : null);
+const fmt = (v) => { const d = ts(v); return d ? d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '-'; };
+const b64ok = (s) => typeof s === 'string' && /^[A-Za-z0-9+/=]+$/.test(s) && s.length < 1500000;
+const img = (s) => b64ok(s) ? `<img src="data:image/jpeg;base64,${s}" data-zoom="1">` : '';
+const pill = (txt, kind) => `<span class="pill ${kind || ''}">${esc(txt)}</span>`;
+const approvalPill = (u) => u.blocked ? pill('BLOCKED', 'bad') : ({ APPROVED: pill('Approved', 'ok'), PENDING: pill('Pending', 'warn'), REJECTED: pill('Rejected', 'bad') }[u.approval || 'APPROVED']);
+const statusPill = (s) => pill(s, s === 'COMPLETED' ? 'ok' : s === 'CANCELLED' ? 'bad' : 'warn');
+const col = (n) => F.collection(db, n);
+const docRef = (...p) => F.doc(db, ...p);
+
+function modal(html) { $('box').innerHTML = html; $('modal').classList.add('on'); }
+function closeModal() { $('modal').classList.remove('on'); $('box').innerHTML = ''; }
+$('modal').addEventListener('click', (e) => { if (e.target.id === 'modal') closeModal(); });
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  if (t && t.dataset && t.dataset.zoom) { const w = window.open(); if (w) { w.document.title = 'Document'; const i = w.document.createElement('img'); i.src = t.src; i.style.maxWidth = '100%'; w.document.body.appendChild(i); } }
+  if (t && t.dataset && t.dataset.close) closeModal();
+});
+
+// ---------- state ----------
+const S = { tab: 'dash', users: [], rides: [], sos: [], tickets: [], promos: [], drivers: [], filter: {}, q: '' };
+const unsubs = [];
+const TABS = [['dash', 'Dashboard'], ['drivers', 'Drivers'], ['riders', 'Riders'], ['rides', 'Rides'], ['sos', 'SOS'], ['promos', 'Promos'], ['support', 'Support']];
+
+function listen(name, key, q) {
+  unsubs.push(F.onSnapshot(q || col(name), (snap) => {
+    S[key] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    render();
+  }, (err) => { S.err = err.message; render(); }));
+}
+
+function startListening() {
+  listen('users', 'users');
+  listen('rides', 'rides', F.query(col('rides'), F.orderBy('createdAt', 'desc'), F.limit(300)));
+  listen('sos', 'sos', F.query(col('sos'), F.limit(200)));
+  listen('tickets', 'tickets', F.query(col('tickets'), F.limit(200)));
+  listen('promos', 'promos');
+  listen('drivers', 'drivers');
+}
+function stopListening() { while (unsubs.length) unsubs.pop()(); }
+
+// ---------- auth ----------
+$('loginBtn').onclick = async () => {
+  hide('loginErr');
+  try { await A.signInWithEmailAndPassword(auth, $('em').value.trim(), $('pw').value); }
+  catch (e) { $('loginErr').textContent = e.message; show('loginErr'); }
+};
+$('out').onclick = () => A.signOut(auth);
+A.onAuthStateChanged(auth, async (user) => {
+  stopListening();
+  if (!user) { hide('app'); show('login'); return; }
+  try {
+    const me = await F.getDoc(docRef('users', user.uid));
+    if (!me.exists() || me.data().role !== 'ADMIN') {
+      await A.signOut(auth);
+      $('loginErr').textContent = 'This account is not an admin.';
+      show('loginErr');
+      return;
+    }
+    $('who').textContent = me.data().name || user.email;
+    hide('login'); show('app');
+    startListening();
+    render();
+  } catch (e) { $('loginErr').textContent = e.message; show('loginErr'); }
+});
+
+// ---------- rendering ----------
+function renderTabs() {
+  const openSos = S.sos.filter((s) => s.status === 'OPEN').length;
+  const pend = S.users.filter((u) => u.role === 'DRIVER' && u.approval === 'PENDING').length;
+  const openT = S.tickets.filter((t) => (t.status || 'OPEN') === 'OPEN').length;
+  const badge = (n) => (n ? `<span class="badge">${n}</span>` : '');
+  $('tabs').innerHTML = TABS.map(([k, l]) => {
+    const n = k === 'sos' ? openSos : k === 'drivers' ? pend : k === 'support' ? openT : 0;
+    return `<button class="${S.tab === k ? 'on' : ''}" data-tab="${k}">${l}${badge(n)}</button>`;
+  }).join('');
+}
+$('tabs').addEventListener('click', (e) => { const k = e.target.closest('button')?.dataset.tab; if (k) { S.tab = k; S.q = ''; render(); } });
+
+function render() {
+  if ($('app').classList.contains('hide')) return;
+  renderTabs();
+  const v = $('view');
+  const err = S.err ? `<div class="msg">${esc(S.err)}</div>` : '';
+  const views = { dash: vDash, drivers: vDrivers, riders: vRiders, rides: vRides, sos: vSos, promos: vPromos, support: vSupport };
+  const keepFocus = document.activeElement && document.activeElement.id === 'search';
+  v.innerHTML = err + views[S.tab]();
+  if (keepFocus) { const s = $('search'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
+  const s = $('search'); if (s) s.oninput = () => { S.q = s.value; render(); };
+}
+
+const searchBox = (ph) => `<input id="search" class="full" style="margin-top:12px" placeholder="${ph}" value="${esc(S.q)}">`;
+const chips = (key, opts) => `<div class="chips">${opts.map(([v, l]) => `<button class="${(S.filter[key] || opts[0][0]) === v ? 'on' : ''}" onclick="setF('${key}','${v}')">${l}</button>`).join('')}</div>`;
+window.setF = (k, v) => { S.filter[k] = v; render(); };
+const match = (obj, fields) => !S.q || fields.some((f) => String(obj[f] ?? '').toLowerCase().includes(S.q.toLowerCase()));
+
+// ---------- dashboard ----------
+function vDash() {
+  const now = new Date(); const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const today = S.rides.filter((r) => { const d = ts(r.createdAt); return d && d >= start; });
+  const done = today.filter((r) => r.status === 'COMPLETED');
+  const rev = done.reduce((a, r) => a + Number(r.finalFare || r.offeredFare || 0), 0);
+  const active = S.rides.filter((r) => ['REQUESTED', 'ACCEPTED', 'ARRIVED', 'STARTED'].includes(r.status)).length;
+  const online = S.drivers.filter((d) => d.online && ts(d.updatedAt) && now - ts(d.updatedAt) < 5 * 60 * 1000).length;
+  const drv = S.users.filter((u) => u.role === 'DRIVER');
+  const st = (n, l) => `<div class="card stat"><div class="n">${n}</div><div class="l">${l}</div></div>`;
+  const recent = S.rides.slice(0, 8).map((r) => `<div class="row sp"><span>${esc(r.pickupText || '').slice(0, 28)} → ${esc(r.dropText || '').slice(0, 28)}</span>${statusPill(r.status)}</div>`).join('<hr style="border:0;border-top:1px solid var(--line);width:100%">');
+  return `<h2>Dashboard</h2><div class="grid" style="margin-top:12px">
+    ${st(today.length, 'Rides today')}${st(done.length, 'Completed today')}${st(money(rev), 'Revenue today (gross)')}
+    ${st(active, 'Active rides now')}${st(online, 'Drivers online')}${st(S.sos.filter((s) => s.status === 'OPEN').length, 'Open SOS')}
+    ${st(drv.filter((u) => u.approval === 'PENDING').length, 'Drivers pending')}${st(drv.length, 'Total drivers')}${st(S.users.filter((u) => u.role === 'RIDER').length, 'Total riders')}
+  </div><h2 style="margin-top:18px">Latest rides</h2><div class="card" style="margin-top:10px;display:flex;flex-direction:column;gap:8px">${recent || '<span class="muted">No rides yet</span>'}</div>`;
+}
+
+// ---------- drivers ----------
+function vDrivers() {
+  const f = S.filter.drv || 'PENDING';
+  const all = S.users.filter((u) => u.role === 'DRIVER');
+  const list = all.filter((u) => (f === 'ALL' ? true : f === 'BLOCKED' ? u.blocked : !u.blocked && (u.approval || 'APPROVED') === f)).filter((u) => match(u, ['name', 'phone', 'plate', 'email']));
+  const cnt = (k) => all.filter((u) => (k === 'BLOCKED' ? u.blocked : !u.blocked && (u.approval || 'APPROVED') === k)).length;
+  return `<h2>Drivers</h2>${chips('drv', [['PENDING', `Pending (${cnt('PENDING')})`], ['APPROVED', `Approved (${cnt('APPROVED')})`], ['REJECTED', 'Rejected'], ['BLOCKED', 'Blocked'], ['ALL', 'All']])}${searchBox('Search name, phone, plate')}
+  <div class="list">${list.map((u) => `<div class="card row sp"><div><b>${esc(u.name)}</b> ${approvalPill(u)}<div class="muted">${esc(u.phone || u.email || '')} · ${esc(u.vehicle || '')} · ${esc(u.plate || '')} · ${esc(u.vehicleType || '')}</div><div class="muted">Joined ${fmt(u.createdAt)}</div></div><button class="b" onclick="openDriver('${u.id}')">Review</button></div>`).join('') || '<div class="muted" style="margin-top:12px">Nothing here</div>'}</div>`;
+}
+window.openDriver = async (id) => {
+  const u = S.users.find((x) => x.id === id); if (!u) return;
+  modal(`<div class="muted">Loading documents...</div>`);
+  let docs = {};
+  try { const d = await F.getDoc(docRef('driverDocs', id)); docs = d.exists() ? d.data() : {}; } catch (e) { docs = {}; }
+  const labels = [['selfie', 'Photo'], ['cnicFront', 'CNIC front'], ['cnicBack', 'CNIC back'], ['license', 'License'], ['vehiclePhoto', 'Vehicle']];
+  const imgs = labels.map(([k, l]) => docs[k] ? `<div><div class="muted">${l}</div>${img(docs[k])}</div>` : '').join('');
+  modal(`<div class="row sp"><h2>${esc(u.name)}</h2><button class="b g" data-close="1">Close</button></div>
+  <div>${approvalPill(u)}</div>
+  <div class="kv"><div>Phone</div><div>${esc(u.phone)}</div><div>Email</div><div>${esc(u.email)}</div><div>Vehicle</div><div>${esc(u.vehicle)} (${esc(u.vehicleType)})</div><div>Plate</div><div>${esc(u.plate)}</div><div>Reject reason</div><div>${esc(u.rejectReason || '-')}</div></div>
+  <div class="imgs">${imgs || '<span class="muted">No documents uploaded</span>'}</div>
+  <div class="row" style="margin-top:14px">
+    <button class="b gr" onclick="setUser('${id}',{approval:'APPROVED',rejectReason:''})">Approve</button>
+    <button class="b r" onclick="rejectDriver('${id}')">Reject</button>
+    ${u.blocked ? `<button class="b" onclick="setUser('${id}',{blocked:false})">Unblock</button>` : `<button class="b g" onclick="setUser('${id}',{blocked:true})">Block</button>`}
+  </div>`);
+};
+window.setUser = async (id, data) => { try { await F.updateDoc(docRef('users', id), data); closeModal(); } catch (e) { alert(e.message); } };
+window.rejectDriver = (id) => { const r = prompt('Reason for rejection?'); if (r !== null) window.setUser(id, { approval: 'REJECTED', rejectReason: r.slice(0, 200) }); };
+
+// ---------- riders ----------
+function vRiders() {
+  const list = S.users.filter((u) => u.role === 'RIDER').filter((u) => match(u, ['name', 'phone', 'email']));
+  const count = (id) => S.rides.filter((r) => r.riderId === id).length;
+  return `<h2>Riders</h2>${searchBox('Search name, phone, email')}<div class="list">${list.map((u) => `<div class="card row sp"><div><b>${esc(u.name)}</b> ${u.blocked ? pill('BLOCKED', 'bad') : ''}<div class="muted">${esc(u.phone || u.email || '')} · rides (recent): ${count(u.id)}</div></div>${u.blocked ? `<button class="b" onclick="setUser('${u.id}',{blocked:false})">Unblock</button>` : `<button class="b g" onclick="if(confirm('Block this rider?'))setUser('${u.id}',{blocked:true})">Block</button>`}</div>`).join('') || '<div class="muted" style="margin-top:12px">No riders</div>'}</div>`;
+}
+
+// ---------- rides ----------
+function vRides() {
+  const f = S.filter.ride || 'ALL';
+  const list = S.rides.filter((r) => f === 'ALL' ? true : f === 'ACTIVE' ? ['REQUESTED', 'ACCEPTED', 'ARRIVED', 'STARTED'].includes(r.status) : r.status === f).filter((r) => match(r, ['pickupText', 'dropText', 'riderName', 'driverName', 'id']));
+  return `<h2>Rides</h2>${chips('ride', [['ALL', 'All'], ['ACTIVE', 'Active'], ['COMPLETED', 'Completed'], ['CANCELLED', 'Cancelled']])}${searchBox('Search address, rider, driver')}
+  <div class="list">${list.map((r) => `<div class="card row sp" style="cursor:pointer" onclick="openRide('${r.id}')"><div><b>${esc((r.pickupText || '').split(',')[0])} → ${esc((r.dropText || '').split(',')[0])}</b><div class="muted">${fmt(r.createdAt)} · ${esc(r.riderName || '')} → ${esc(r.driverName || '-')}</div></div><div style="text-align:right">${statusPill(r.status)}<div><b>${money(r.finalFare || r.offeredFare)}</b></div></div></div>`).join('') || '<div class="muted" style="margin-top:12px">No rides</div>'}</div>`;
+}
+window.openRide = async (id) => {
+  const r = S.rides.find((x) => x.id === id); if (!r) return;
+  modal('<div class="muted">Loading...</div>');
+  let msgs = [];
+  try { const s = await F.getDocs(F.query(F.collection(db, 'rides', id, 'messages'), F.orderBy('createdAt'), F.limit(100))); msgs = s.docs.map((d) => d.data()); } catch (e) { msgs = []; }
+  const map = (la, ln) => (la != null && ln != null) ? `<a href="https://www.google.com/maps?q=${encodeURIComponent(la)},${encodeURIComponent(ln)}" target="_blank" rel="noopener">map</a>` : '';
+  modal(`<div class="row sp"><h2>Ride</h2><button class="b g" data-close="1">Close</button></div>${statusPill(r.status)}
+  <div class="kv"><div>ID</div><div>${esc(id)}</div><div>Created</div><div>${fmt(r.createdAt)}</div>
+  <div>Pickup</div><div>${esc(r.pickupText)} ${map(r.pickupLat, r.pickupLng)}</div><div>Drop-off</div><div>${esc(r.dropText)} ${map(r.dropLat, r.dropLng)}</div>
+  <div>Rider</div><div>${esc(r.riderName)} ${esc(r.riderPhone || '')}</div><div>Driver</div><div>${esc(r.driverName || '-')} ${esc(r.driverPhone || '')} ${esc(r.driverVehicle || '')}</div>
+  <div>Offered</div><div>${money(r.offeredFare)}</div><div>Final fare</div><div>${r.finalFare ? money(r.finalFare) : '-'}</div>
+  <div>Distance</div><div>${r.distanceKm ? Number(r.distanceKm).toFixed(1) + ' km' : '-'}</div><div>Vehicle</div><div>${esc(r.vehicleType || '-')}</div>
+  <div>Promo</div><div>${esc(r.promo?.code || '-')}</div><div>Note</div><div>${esc(r.note || '-')}</div>
+  <div>Cancelled</div><div>${esc(r.cancelledBy || '-')} ${esc(r.cancelReason || '')}</div><div>Rating</div><div>${r.riderRating ? '★'.repeat(Number(r.riderRating)) + ' ' + esc(r.riderReview || '') : '-'}</div></div>
+  <h3>Chat</h3><div class="card" style="display:flex;flex-direction:column;gap:4px;max-height:200px;overflow:auto">${msgs.map((m) => `<div><span class="muted">${m.senderId === r.riderId ? 'Rider' : 'Driver'}:</span> ${esc(m.text)}</div>`).join('') || '<span class="muted">No messages</span>'}</div>
+  ${['REQUESTED', 'ACCEPTED', 'ARRIVED', 'STARTED'].includes(r.status) ? `<div class="row" style="margin-top:14px"><button class="b r" onclick="forceRide('${id}','CANCELLED')">Force cancel</button>${['ACCEPTED', 'ARRIVED', 'STARTED'].includes(r.status) ? `<button class="b gr" onclick="forceRide('${id}','COMPLETED')">Force complete</button>` : ''}</div>` : ''}`);
+};
+window.forceRide = async (id, status) => {
+  if (!confirm('Set this ride to ' + status + '?')) return;
+  const data = { status }; if (status === 'CANCELLED') { data.cancelledBy = 'ADMIN'; data.cancelReason = 'cr_other'; }
+  try { await F.updateDoc(docRef('rides', id), data); closeModal(); } catch (e) { alert(e.message); }
+};
+
+// ---------- SOS ----------
+function vSos() {
+  const f = S.filter.sos || 'OPEN';
+  const list = S.sos.filter((s) => f === 'ALL' || (s.status || 'OPEN') === f).sort((a, b) => (ts(b.createdAt) || 0) - (ts(a.createdAt) || 0));
+  return `<h2>SOS alerts</h2>${chips('sos', [['OPEN', 'Open'], ['HANDLED', 'Handled'], ['ALL', 'All']])}
+  <div class="list">${list.map((s) => `<div class="card"><div class="row sp"><b>${fmt(s.createdAt)}</b>${s.status === 'HANDLED' ? pill('Handled', 'ok') : pill('OPEN', 'bad')}</div>
+  <div class="muted">Driver: ${esc(s.driverName || '-')} ${esc(s.driverVehicle || '')}</div>
+  <div class="row" style="margin-top:8px"><a class="b" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${encodeURIComponent(s.lat)},${encodeURIComponent(s.lng)}">Location</a>
+  <button class="b g" onclick="openRide('${esc(s.rideId)}')">Ride</button>
+  ${s.status === 'HANDLED' ? '' : `<button class="b gr" onclick="handleSos('${s.id}')">Mark handled</button>`}</div>${s.adminNote ? `<div class="muted">Note: ${esc(s.adminNote)}</div>` : ''}</div>`).join('') || '<div class="muted" style="margin-top:12px">No alerts</div>'}</div>`;
+}
+window.handleSos = async (id) => { const n = prompt('Note (what was done)?'); if (n === null) return; try { await F.updateDoc(docRef('sos', id), { status: 'HANDLED', adminNote: n.slice(0, 300), handledAt: F.serverTimestamp() }); } catch (e) { alert(e.message); } };
+
+// ---------- promos ----------
+function vPromos() {
+  return `<div class="row sp"><h2>Promo codes</h2><button class="b" onclick="newPromo()">+ New code</button></div>
+  <div class="list">${S.promos.map((p) => `<div class="card row sp"><div><b>${esc(p.id)}</b> ${p.active ? pill('Active', 'ok') : pill('Off', 'warn')}<div class="muted">${p.type === 'PERCENT' ? esc(p.value) + '% off' : 'PKR ' + esc(p.value) + ' off'}${p.maxDiscount ? ' · max PKR ' + esc(p.maxDiscount) : ''}${p.minFare ? ' · min fare PKR ' + esc(p.minFare) : ''}</div></div>
+  <div class="row"><button class="b g" onclick="togglePromo('${esc(p.id)}',${!p.active})">${p.active ? 'Turn off' : 'Turn on'}</button><button class="b r" onclick="delPromo('${esc(p.id)}')">Delete</button></div></div>`).join('') || '<div class="muted" style="margin-top:12px">No promo codes yet</div>'}</div>`;
+}
+window.newPromo = () => modal(`<div class="row sp"><h2>New promo</h2><button class="b g" data-close="1">Close</button></div>
+  <div class="list"><input id="pc" class="full" placeholder="CODE (e.g. SAFAR20)"><select id="pt"><option value="PERCENT">Percent off</option><option value="FLAT">Flat PKR off</option></select>
+  <input id="pv" class="full" type="number" placeholder="Value (20 = 20% or PKR 20)"><input id="pm" class="full" type="number" placeholder="Max discount PKR (optional)"><input id="pf" class="full" type="number" placeholder="Minimum fare PKR (optional)">
+  <button class="b" onclick="savePromo()">Save</button></div>`);
+window.savePromo = async () => {
+  const code = $('pc').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, ''); const v = Number($('pv').value);
+  if (!code || !(v > 0)) return alert('Enter a code and a value');
+  try { await F.setDoc(docRef('promos', code), { type: $('pt').value, value: v, maxDiscount: Number($('pm').value) || 0, minFare: Number($('pf').value) || 0, active: true, createdAt: F.serverTimestamp() }); closeModal(); } catch (e) { alert(e.message); }
+};
+window.togglePromo = async (id, on) => { try { await F.updateDoc(docRef('promos', id), { active: on }); } catch (e) { alert(e.message); } };
+window.delPromo = async (id) => { if (confirm('Delete ' + id + '?')) try { await F.deleteDoc(docRef('promos', id)); } catch (e) { alert(e.message); } };
+
+// ---------- support ----------
+function vSupport() {
+  const f = S.filter.tk || 'OPEN';
+  const list = S.tickets.filter((t) => f === 'ALL' || (t.status || 'OPEN') === f).sort((a, b) => (ts(b.createdAt) || 0) - (ts(a.createdAt) || 0));
+  const name = (uid) => S.users.find((u) => u.id === uid);
+  return `<h2>Support tickets</h2>${chips('tk', [['OPEN', 'Open'], ['CLOSED', 'Closed'], ['ALL', 'All']])}
+  <div class="list">${list.map((t) => { const u = name(t.userId); return `<div class="card"><div class="row sp"><b>${esc(u?.name || t.userId)} · ${esc(t.role || '')}</b><span class="muted">${fmt(t.createdAt)}</span></div><div>${esc(t.message)}</div><div class="muted">${esc(u?.phone || u?.email || '')}</div>${t.reply ? `<div class="muted">Reply: ${esc(t.reply)}</div>` : ''}
+  <div class="row" style="margin-top:8px"><button class="b g" onclick="replyTicket('${t.id}')">Add note</button>${(t.status || 'OPEN') === 'OPEN' ? `<button class="b gr" onclick="closeTicket('${t.id}')">Close</button>` : `<button class="b g" onclick="reopenTicket('${t.id}')">Reopen</button>`}</div></div>`; }).join('') || '<div class="muted" style="margin-top:12px">No tickets</div>'}</div>`;
+}
+window.replyTicket = async (id) => { const r = prompt('Note / reply (internal)'); if (r === null) return; try { await F.updateDoc(docRef('tickets', id), { reply: r.slice(0, 500) }); } catch (e) { alert(e.message); } };
+window.closeTicket = async (id) => { try { await F.updateDoc(docRef('tickets', id), { status: 'CLOSED' }); } catch (e) { alert(e.message); } };
+window.reopenTicket = async (id) => { try { await F.updateDoc(docRef('tickets', id), { status: 'OPEN' }); } catch (e) { alert(e.message); } };
+</script>
+</body>
+</html>
