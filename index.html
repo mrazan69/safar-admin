@@ -128,9 +128,9 @@ document.addEventListener('click', (e) => {
 });
 
 // ---------- state ----------
-const S = { tab: 'dash', users: [], rides: [], sos: [], tickets: [], promos: [], drivers: [], filter: {}, q: '' };
+const S = { settings: {}, tab: 'dash', users: [], rides: [], sos: [], tickets: [], promos: [], drivers: [], filter: {}, q: '' };
 const unsubs = [];
-const TABS = [['dash', 'Dashboard'], ['drivers', 'Drivers'], ['riders', 'Riders'], ['rides', 'Rides'], ['sos', 'SOS'], ['promos', 'Promos'], ['support', 'Support']];
+const TABS = [['dash', 'Dashboard'], ['drivers', 'Drivers'], ['riders', 'Riders'], ['rides', 'Rides'], ['sos', 'SOS'], ['promos', 'Promos'], ['support', 'Support'], ['money', 'Money'], ['fraud', 'Fraud'], ['reports', 'Reports'], ['settings', 'Settings']];
 
 function listen(name, key, q) {
   unsubs.push(F.onSnapshot(q || col(name), (snap) => {
@@ -146,6 +146,7 @@ function startListening() {
   listen('tickets', 'tickets', F.query(col('tickets'), F.limit(200)));
   listen('promos', 'promos');
   listen('drivers', 'drivers');
+  unsubs.push(F.onSnapshot(docRef('settings', 'pricing'), (d) => { S.settings = d.exists() ? d.data() : {}; render(); }, () => {}));
 }
 function stopListening() { while (unsubs.length) unsubs.pop()(); }
 
@@ -192,7 +193,7 @@ function render() {
   renderTabs();
   const v = $('view');
   const err = S.err ? `<div class="msg">${esc(S.err)}</div>` : '';
-  const views = { dash: vDash, drivers: vDrivers, riders: vRiders, rides: vRides, sos: vSos, promos: vPromos, support: vSupport };
+  const views = { dash: vDash, drivers: vDrivers, riders: vRiders, rides: vRides, sos: vSos, promos: vPromos, support: vSupport, money: vMoney, fraud: vFraud, reports: vReports, settings: vSettings };
   const keepFocus = document.activeElement && document.activeElement.id === 'search';
   v.innerHTML = err + views[S.tab]();
   if (keepFocus) { const s = $('search'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
@@ -331,6 +332,130 @@ function vSupport() {
 window.replyTicket = async (id) => { const r = prompt('Note / reply (internal)'); if (r === null) return; try { await F.updateDoc(docRef('tickets', id), { reply: r.slice(0, 500) }); } catch (e) { alert(e.message); } };
 window.closeTicket = async (id) => { try { await F.updateDoc(docRef('tickets', id), { status: 'CLOSED' }); } catch (e) { alert(e.message); } };
 window.reopenTicket = async (id) => { try { await F.updateDoc(docRef('tickets', id), { status: 'OPEN' }); } catch (e) { alert(e.message); } };
+
+// ======================= PART 2 =======================
+const rate = () => Number(S.settings.commission ?? 10);
+const num = (x) => Number(x) || 0;
+const fare = (r) => num(r.finalFare || r.offeredFare);
+
+// ---------- money: wallets + driver fees ----------
+S.dues = null;
+function vMoney() {
+  const list = S.users.filter((u) => u.role !== 'ADMIN').filter((u) => match(u, ['name', 'phone', 'email']));
+  const dues = S.dues ? `<div class="list">${S.dues.map((d) => `<div class="card row sp"><div><b>${esc(d.name)}</b><div class="muted">${esc(d.phone || '')} · ${d.trips} trips · gross ${money(d.gross)}</div><div class="muted">Fee ${money(d.fee)} · paid ${money(d.paid)}</div></div><div style="text-align:right"><div><b style="color:${d.due > 0 ? 'var(--red)' : 'var(--grn)'}">${money(Math.max(d.due, 0))}</b></div><div class="muted">due</div><button class="b" style="margin-top:6px" onclick="recordPay('${d.id}')">Record payment</button></div></div>`).join('') || '<div class="muted">No drivers</div>'}</div>` : '<div class="muted" style="margin-top:8px">Tap "Load driver fees" to calculate (reads each driver\'s rides).</div>';
+  return `<h2>Driver fees (${rate()}%)</h2><div class="row" style="margin-top:8px"><button class="b" onclick="loadDues()">Load driver fees</button></div>${dues}
+  <h2 style="margin-top:22px">Wallet credit / debit</h2>${searchBox('Search user by name or phone')}
+  <div class="list">${S.q ? list.slice(0, 15).map((u) => `<div class="card row sp"><div><b>${esc(u.name)}</b> ${pill(u.role)}<div class="muted">${esc(u.phone || u.email || '')}</div></div><button class="b g" onclick="openWallet('${u.id}')">Wallet</button></div>`).join('') : '<div class="muted">Type a name to find a user</div>'}</div>`;
+}
+window.loadDues = async () => {
+  S.dues = [];
+  const drivers = S.users.filter((u) => u.role === 'DRIVER');
+  try {
+    for (const u of drivers) {
+      const rs = await F.getDocs(F.query(col('rides'), F.where('driverId', '==', u.id)));
+      const done = rs.docs.map((d) => d.data()).filter((r) => r.status === 'COMPLETED');
+      const gross = done.reduce((a, r) => a + fare(r), 0);
+      const tx = await F.getDocs(F.collection(db, 'wallets', u.id, 'tx'));
+      const paid = tx.docs.map((d) => d.data()).filter((t) => t.type === 'COMMISSION_PAID').reduce((a, t) => a + num(t.amount), 0);
+      const fee = gross * rate() / 100;
+      S.dues.push({ id: u.id, name: u.name, phone: u.phone, trips: done.length, gross, fee, paid, due: fee - paid });
+    }
+    S.dues.sort((a, b) => b.due - a.due);
+  } catch (e) { S.err = e.message; }
+  render();
+};
+window.recordPay = async (id) => {
+  const a = Number(prompt('Amount received from driver (PKR)?')); if (!(a > 0)) return;
+  try { await F.addDoc(F.collection(db, 'wallets', id, 'tx'), { type: 'COMMISSION_PAID', amount: a, note: 'Fee payment received', createdAt: F.serverTimestamp() }); await window.loadDues(); } catch (e) { alert(e.message); }
+};
+window.openWallet = async (id) => {
+  const u = S.users.find((x) => x.id === id);
+  modal('<div class="muted">Loading...</div>');
+  let bal = 0, tx = [];
+  try {
+    const w = await F.getDoc(docRef('wallets', id)); bal = w.exists() ? num(w.data().balance) : 0;
+    const t = await F.getDocs(F.query(F.collection(db, 'wallets', id, 'tx'), F.orderBy('createdAt', 'desc'), F.limit(20))); tx = t.docs.map((d) => d.data());
+  } catch (e) {}
+  modal(`<div class="row sp"><h2>${esc(u?.name)}</h2><button class="b g" data-close="1">Close</button></div><div class="stat"><div class="n">${money(bal)}</div><div class="l">Wallet balance</div></div>
+  <div class="list"><input id="wa" class="full" type="number" placeholder="Amount PKR"><input id="wn" class="full" placeholder="Note (e.g. Referral reward)">
+  <div class="row"><button class="b gr" onclick="walletOp('${id}',1)">Credit +</button><button class="b r" onclick="walletOp('${id}',-1)">Debit -</button></div></div>
+  <h3>Recent</h3>${tx.map((t) => `<div class="row sp"><span>${esc(t.note || t.type)}</span><b>${money(t.amount)}</b></div>`).join('') || '<span class="muted">No transactions</span>'}`);
+};
+window.walletOp = async (id, sign) => {
+  const a = Number($('wa').value); if (!(a > 0)) return alert('Enter amount');
+  const note = $('wn').value.trim().slice(0, 100) || (sign > 0 ? 'Credit' : 'Debit');
+  try {
+    const b = F.writeBatch(db);
+    b.set(docRef('wallets', id), { balance: F.increment(sign * a), updatedAt: F.serverTimestamp() }, { merge: true });
+    b.set(F.doc(F.collection(db, 'wallets', id, 'tx')), { type: sign > 0 ? 'CREDIT' : 'DEBIT', amount: sign * a, note, createdAt: F.serverTimestamp() });
+    await b.commit(); window.openWallet(id);
+  } catch (e) { alert(e.message); }
+};
+
+// ---------- fraud ----------
+function vFraud() {
+  const rides = S.rides;
+  const cancels = (by) => { const m = {}; rides.filter((r) => r.status === 'CANCELLED' && r.cancelledBy === by).forEach((r) => { const k = by === 'DRIVER' ? r.driverId : r.riderId; if (k) m[k] = (m[k] || 0) + 1; }); return Object.entries(m).filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]); };
+  const nm = (id) => S.users.find((u) => u.id === id);
+  const people = (arr) => arr.map(([id, n]) => { const u = nm(id); return `<div class="card row sp"><div><b>${esc(u?.name || id)}</b> ${u?.blocked ? pill('BLOCKED', 'bad') : ''}<div class="muted">${n} cancels (recent rides) · ${esc(u?.phone || '')}</div></div>${u && !u.blocked ? `<button class="b g" onclick="if(confirm('Block?'))setUser('${id}',{blocked:true})">Block</button>` : ''}</div>`; }).join('') || '<div class="muted">None</div>';
+  const phones = {}; S.users.forEach((u) => { if (u.phone) (phones[u.phone] = phones[u.phone] || []).push(u); });
+  const dups = Object.entries(phones).filter(([, a]) => a.length > 1);
+  const odd = rides.filter((r) => { const km = num(r.distanceKm); const f = fare(r); if (!f) return false; if (km >= 1 && (f / km > 150 || f / km < 3)) return true; return r.status === 'COMPLETED' && km > 0 && km < 0.3; });
+  return `<h2>Fraud checks</h2><div class="muted">Based on the latest 300 rides and all users.</div>
+  <h3>Drivers who cancel a lot</h3><div class="list">${people(cancels('DRIVER'))}</div>
+  <h3>Riders who cancel a lot</h3><div class="list">${people(cancels('RIDER'))}</div>
+  <h3>Same phone on several accounts</h3><div class="list">${dups.map(([p, a]) => `<div class="card"><b>${esc(p)}</b><div class="muted">${a.map((u) => esc(u.name) + ' (' + esc(u.role) + ')').join(', ')}</div></div>`).join('') || '<div class="muted">None</div>'}</div>
+  <h3>Strange fares</h3><div class="list">${odd.slice(0, 30).map((r) => `<div class="card row sp" style="cursor:pointer" onclick="openRide('${r.id}')"><div>${esc((r.pickupText || '').split(',')[0])} → ${esc((r.dropText || '').split(',')[0])}<div class="muted">${num(r.distanceKm).toFixed(1)} km · ${money(fare(r))}</div></div>${statusPill(r.status)}</div>`).join('') || '<div class="muted">None</div>'}</div>`;
+}
+
+// ---------- reports ----------
+function vReports() {
+  const t = new Date().toISOString().slice(0, 10), m = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  return `<h2>Reports</h2><div class="card list"><div class="muted">Download rides as a CSV file (opens in Excel / Google Sheets).</div>
+  <div class="row"><label>From <input id="rf" type="date" value="${m}"></label><label>To <input id="rt" type="date" value="${t}"></label></div>
+  <div class="row"><button class="b" onclick="dlRides()">Download rides CSV</button><button class="b g" onclick="dlUsers()">Download users CSV</button></div></div>`;
+}
+const csvCell = (v) => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+function download(name, rows) {
+  const blob = new Blob(['﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+}
+window.dlRides = async () => {
+  const from = new Date($('rf').value + 'T00:00:00'), to = new Date($('rt').value + 'T23:59:59');
+  try {
+    const q = F.query(col('rides'), F.where('createdAt', '>=', from), F.where('createdAt', '<=', to), F.orderBy('createdAt', 'desc'), F.limit(3000));
+    const s = await F.getDocs(q);
+    const rows = [['id', 'date', 'status', 'rider', 'driver', 'pickup', 'dropoff', 'km', 'offered', 'final', 'fee', 'vehicle', 'cancelledBy', 'rating']];
+    s.docs.forEach((d) => { const r = d.data(); rows.push([d.id, fmt(r.createdAt), r.status, r.riderName, r.driverName, r.pickupText, r.dropText, r.distanceKm, r.offeredFare, r.finalFare, r.status === 'COMPLETED' ? (fare(r) * rate() / 100).toFixed(0) : '', r.vehicleType, r.cancelledBy, r.riderRating]); });
+    download('safar-rides.csv', rows);
+  } catch (e) { alert(e.message); }
+};
+window.dlUsers = () => {
+  const rows = [['id', 'role', 'name', 'phone', 'email', 'approval', 'blocked', 'vehicle', 'plate', 'joined']];
+  S.users.forEach((u) => rows.push([u.id, u.role, u.name, u.phone, u.email, u.approval, u.blocked ? 'yes' : '', u.vehicle, u.plate, fmt(u.createdAt)]));
+  download('safar-users.csv', rows);
+};
+
+// ---------- settings: pricing + commission ----------
+const VEH = [['bike', 'Bike', 30, 14, 1, 60], ['rickshaw', 'Rickshaw', 50, 20, 1.2, 100], ['car', 'Car', 80, 28, 1.5, 150], ['ac', 'AC Car', 100, 36, 2, 200]];
+function vSettings() {
+  const v = S.settings.vehicles || {};
+  const val = (id, k, d) => esc(v[id]?.[k] ?? d);
+  return `<h2>Pricing &amp; commission</h2><div class="muted">Riders get these prices the next time they open the app. Fare = base + per km x km + per min x minutes, rounded to 10, never below the minimum.</div>
+  <div class="list">${VEH.map(([id, name, b, k, m, mn]) => `<div class="card"><b>${name}</b><div class="row" style="margin-top:8px">
+    <label class="muted">Base<br><input id="p_${id}_base" type="number" step="any" style="width:90px" value="${val(id, 'base', b)}"></label>
+    <label class="muted">Per km<br><input id="p_${id}_perKm" type="number" step="any" style="width:90px" value="${val(id, 'perKm', k)}"></label>
+    <label class="muted">Per min<br><input id="p_${id}_perMin" type="number" step="any" style="width:90px" value="${val(id, 'perMin', m)}"></label>
+    <label class="muted">Minimum<br><input id="p_${id}_minFare" type="number" step="any" style="width:90px" value="${val(id, 'minFare', mn)}"></label></div></div>`).join('')}
+  <div class="card"><b>Safar fee (commission %)</b><div class="row" style="margin-top:8px"><input id="p_comm" type="number" step="any" style="width:90px" value="${esc(S.settings.commission ?? 10)}"> <span class="muted">% of every completed fare, collected from the driver</span></div></div>
+  <button class="b" onclick="saveSettings()">Save settings</button></div>`;
+}
+window.saveSettings = async () => {
+  const vehicles = {};
+  for (const [id] of VEH) { vehicles[id] = {}; for (const k of ['base', 'perKm', 'perMin', 'minFare']) { const x = Number($(`p_${id}_${k}`).value); if (!(x >= 0)) return alert('Check ' + id + ' ' + k); vehicles[id][k] = x; } }
+  const c = Number($('p_comm').value); if (!(c >= 0 && c <= 50)) return alert('Commission must be 0 to 50');
+  try { await F.setDoc(docRef('settings', 'pricing'), { vehicles, commission: c, updatedAt: F.serverTimestamp() }, { merge: true }); alert('Saved'); } catch (e) { alert(e.message); }
+};
 </script>
 </body>
 </html>
