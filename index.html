@@ -128,9 +128,9 @@ document.addEventListener('click', (e) => {
 });
 
 // ---------- state ----------
-const S = { settings: {}, tab: 'dash', users: [], rides: [], sos: [], tickets: [], promos: [], drivers: [], filter: {}, q: '' };
+const S = { settings: {}, topups: [], wallets: {}, tab: 'dash', users: [], rides: [], sos: [], tickets: [], promos: [], drivers: [], filter: {}, q: '' };
 const unsubs = [];
-const TABS = [['dash', 'Dashboard'], ['drivers', 'Drivers'], ['riders', 'Riders'], ['rides', 'Rides'], ['sos', 'SOS'], ['promos', 'Promos'], ['support', 'Support'], ['money', 'Money'], ['fraud', 'Fraud'], ['reports', 'Reports'], ['settings', 'Settings']];
+const TABS = [['dash', 'Dashboard'], ['drivers', 'Drivers'], ['riders', 'Riders'], ['rides', 'Rides'], ['sos', 'SOS'], ['promos', 'Promos'], ['support', 'Support'], ['topups', 'Top-ups'], ['money', 'Money'], ['fraud', 'Fraud'], ['reports', 'Reports'], ['settings', 'Settings']];
 
 function listen(name, key, q) {
   unsubs.push(F.onSnapshot(q || col(name), (snap) => {
@@ -146,6 +146,8 @@ function startListening() {
   listen('tickets', 'tickets', F.query(col('tickets'), F.limit(200)));
   listen('promos', 'promos');
   listen('drivers', 'drivers');
+  listen('topups', 'topups', F.query(col('topups'), F.limit(300)));
+  unsubs.push(F.onSnapshot(col('wallets'), (snap) => { S.wallets = {}; snap.docs.forEach((d) => { S.wallets[d.id] = d.data(); }); render(); }, () => {}));
   unsubs.push(F.onSnapshot(docRef('settings', 'pricing'), (d) => { S.settings = d.exists() ? d.data() : {}; render(); }, () => {}));
 }
 function stopListening() { while (unsubs.length) unsubs.pop()(); }
@@ -179,10 +181,11 @@ A.onAuthStateChanged(auth, async (user) => {
 function renderTabs() {
   const openSos = S.sos.filter((s) => s.status === 'OPEN').length;
   const pend = S.users.filter((u) => u.role === 'DRIVER' && u.approval === 'PENDING').length;
+  const pendTop = S.topups.filter((t) => t.status === 'PENDING').length;
   const openT = S.tickets.filter((t) => (t.status || 'OPEN') === 'OPEN').length;
   const badge = (n) => (n ? `<span class="badge">${n}</span>` : '');
   $('tabs').innerHTML = TABS.map(([k, l]) => {
-    const n = k === 'sos' ? openSos : k === 'drivers' ? pend : k === 'support' ? openT : 0;
+    const n = k === 'topups' ? pendTop : k === 'sos' ? openSos : k === 'drivers' ? pend : k === 'support' ? openT : 0;
     return `<button class="${S.tab === k ? 'on' : ''}" data-tab="${k}">${l}${badge(n)}</button>`;
   }).join('');
 }
@@ -190,10 +193,12 @@ $('tabs').addEventListener('click', (e) => { const k = e.target.closest('button'
 
 function render() {
   if ($('app').classList.contains('hide')) return;
+  const ae = document.activeElement;
+  if (S.tab === 'settings' && ae && ae.tagName === 'INPUT' && $('view').contains(ae) && ae.id !== 'search') return;
   renderTabs();
   const v = $('view');
   const err = S.err ? `<div class="msg">${esc(S.err)}</div>` : '';
-  const views = { dash: vDash, drivers: vDrivers, riders: vRiders, rides: vRides, sos: vSos, promos: vPromos, support: vSupport, money: vMoney, fraud: vFraud, reports: vReports, settings: vSettings };
+  const views = { dash: vDash, drivers: vDrivers, riders: vRiders, rides: vRides, sos: vSos, promos: vPromos, support: vSupport, topups: vTopups, money: vMoney, fraud: vFraud, reports: vReports, settings: vSettings };
   const keepFocus = document.activeElement && document.activeElement.id === 'search';
   v.innerHTML = err + views[S.tab]();
   if (keepFocus) { const s = $('search'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
@@ -219,7 +224,7 @@ function vDash() {
   return `<h2>Dashboard</h2><div class="grid" style="margin-top:12px">
     ${st(today.length, 'Rides today')}${st(done.length, 'Completed today')}${st(money(rev), 'Revenue today (gross)')}
     ${st(active, 'Active rides now')}${st(online, 'Drivers online')}${st(S.sos.filter((s) => s.status === 'OPEN').length, 'Open SOS')}
-    ${st(drv.filter((u) => u.approval === 'PENDING').length, 'Drivers pending')}${st(drv.length, 'Total drivers')}${st(S.users.filter((u) => u.role === 'RIDER').length, 'Total riders')}
+    ${st(drv.filter((u) => u.approval === 'PENDING').length, 'Drivers pending')}${st(S.topups.filter((t) => t.status === 'PENDING').length, 'Top-ups pending')}${st(drv.length, 'Total drivers')}${st(S.users.filter((u) => u.role === 'RIDER').length, 'Total riders')}
   </div><h2 style="margin-top:18px">Latest rides</h2><div class="card" style="margin-top:10px;display:flex;flex-direction:column;gap:8px">${recent || '<span class="muted">No rides yet</span>'}</div>`;
 }
 
@@ -230,7 +235,7 @@ function vDrivers() {
   const list = all.filter((u) => (f === 'ALL' ? true : f === 'BLOCKED' ? u.blocked : !u.blocked && (u.approval || 'APPROVED') === f)).filter((u) => match(u, ['name', 'phone', 'plate', 'email']));
   const cnt = (k) => all.filter((u) => (k === 'BLOCKED' ? u.blocked : !u.blocked && (u.approval || 'APPROVED') === k)).length;
   return `<h2>Drivers</h2>${chips('drv', [['PENDING', `Pending (${cnt('PENDING')})`], ['APPROVED', `Approved (${cnt('APPROVED')})`], ['REJECTED', 'Rejected'], ['BLOCKED', 'Blocked'], ['ALL', 'All']])}${searchBox('Search name, phone, plate')}
-  <div class="list">${list.map((u) => `<div class="card row sp"><div><b>${esc(u.name)}</b> ${approvalPill(u)}<div class="muted">${esc(u.phone || u.email || '')} · ${esc(u.vehicle || '')} · ${esc(u.plate || '')} · ${esc(u.vehicleType || '')}</div><div class="muted">Joined ${fmt(u.createdAt)}</div></div><button class="b" onclick="openDriver('${u.id}')">Review</button></div>`).join('') || '<div class="muted" style="margin-top:12px">Nothing here</div>'}</div>`;
+  <div class="list">${list.map((u) => `<div class="card row sp"><div><b>${esc(u.name)}</b> ${approvalPill(u)}<div class="muted">${esc(u.phone || u.email || '')} · ${esc(u.vehicle || '')} · ${esc(u.plate || '')} · ${esc(u.vehicleType || '')}</div><div class="muted">Wallet: ${money(S.wallets[u.id]?.balance)} · Joined ${fmt(u.createdAt)}</div></div><button class="b" onclick="openDriver('${u.id}')">Review</button></div>`).join('') || '<div class="muted" style="margin-top:12px">Nothing here</div>'}</div>`;
 }
 window.openDriver = async (id) => {
   const u = S.users.find((x) => x.id === id); if (!u) return;
@@ -338,36 +343,52 @@ const rate = () => Number(S.settings.commission ?? 10);
 const num = (x) => Number(x) || 0;
 const fare = (r) => num(r.finalFare || r.offeredFare);
 
-// ---------- money: wallets + driver fees ----------
-S.dues = null;
-function vMoney() {
-  const list = S.users.filter((u) => u.role !== 'ADMIN').filter((u) => match(u, ['name', 'phone', 'email']));
-  const dues = S.dues ? `<div class="list">${S.dues.map((d) => `<div class="card row sp"><div><b>${esc(d.name)}</b><div class="muted">${esc(d.phone || '')} · ${d.trips} trips · gross ${money(d.gross)}</div><div class="muted">Fee ${money(d.fee)} · paid ${money(d.paid)}</div></div><div style="text-align:right"><div><b style="color:${d.due > 0 ? 'var(--red)' : 'var(--grn)'}">${money(Math.max(d.due, 0))}</b></div><div class="muted">due</div><button class="b" style="margin-top:6px" onclick="recordPay('${d.id}')">Record payment</button></div></div>`).join('') || '<div class="muted">No drivers</div>'}</div>` : '<div class="muted" style="margin-top:8px">Tap "Load driver fees" to calculate (reads each driver\'s rides).</div>';
-  return `<h2>Driver fees (${rate()}%)</h2><div class="row" style="margin-top:8px"><button class="b" onclick="loadDues()">Load driver fees</button></div>${dues}
-  <h2 style="margin-top:22px">Wallet credit / debit</h2>${searchBox('Search user by name or phone')}
-  <div class="list">${S.q ? list.slice(0, 15).map((u) => `<div class="card row sp"><div><b>${esc(u.name)}</b> ${pill(u.role)}<div class="muted">${esc(u.phone || u.email || '')}</div></div><button class="b g" onclick="openWallet('${u.id}')">Wallet</button></div>`).join('') : '<div class="muted">Type a name to find a user</div>'}</div>`;
+// ---------- top-up requests ----------
+const minBal = () => Number(S.settings.minBalance ?? 200);
+function vTopups() {
+  const f = S.filter.top || 'PENDING';
+  const list = S.topups.filter((t) => f === 'ALL' || t.status === f).filter((t) => match(t, ['driverName', 'driverPhone', 'reference'])).sort((a, b) => (ts(b.createdAt) || 0) - (ts(a.createdAt) || 0));
+  const cnt = (k) => S.topups.filter((t) => t.status === k).length;
+  return `<h2>Top-up requests</h2><div class="muted">Check the money reached your JazzCash / Easypaisa / bank account, then approve. The approved amount is added to the driver's wallet.</div>
+  ${chips('top', [['PENDING', `Pending (${cnt('PENDING')})`], ['APPROVED', 'Approved'], ['REJECTED', 'Rejected'], ['ALL', 'All']])}${searchBox('Search driver, phone, transaction ID')}
+  <div class="list">${list.map((t) => { const bal = num(S.wallets[t.driverId]?.balance); return `<div class="card">
+    <div class="row sp"><div><b>${esc(t.driverName || t.driverId)}</b> ${t.status === 'APPROVED' ? pill('Approved', 'ok') : t.status === 'REJECTED' ? pill('Rejected', 'bad') : pill('Pending', 'warn')}<div class="muted">${esc(t.driverPhone || '')} · ${fmt(t.createdAt)}</div></div>
+    <div style="text-align:right"><div style="font-size:20px;font-weight:800">${money(t.amount)}</div><div class="muted">${esc(t.method || '')}</div></div></div>
+    <div class="kv"><div>Transaction ID</div><div><b>${esc(t.reference)}</b></div><div>Wallet now</div><div><b style="color:${bal < minBal() ? 'var(--red)' : 'var(--grn)'}">${money(bal)}</b>${t.status === 'PENDING' ? ' → after approval <b>' + money(bal + num(t.amount)) + '</b>' : ''}</div>${t.status === 'APPROVED' ? `<div>Approved amount</div><div>${money(t.approvedAmount)}</div>` : ''}${t.status === 'REJECTED' ? `<div>Reason</div><div>${esc(t.rejectReason || '-')}</div>` : ''}</div>
+    ${t.proofB64 ? `<div class="imgs" style="grid-template-columns:140px">${img(t.proofB64)}</div>` : '<div class="muted">No screenshot</div>'}
+    ${t.status === 'PENDING' ? `<div class="row" style="margin-top:10px"><button class="b gr" onclick="approveTopup('${t.id}')">Approve</button><button class="b r" onclick="rejectTopup('${t.id}')">Reject</button></div>` : ''}</div>`; }).join('') || '<div class="muted" style="margin-top:12px">Nothing here</div>'}</div>`;
 }
-window.loadDues = async () => {
-  S.dues = [];
-  const drivers = S.users.filter((u) => u.role === 'DRIVER');
+window.approveTopup = async (id) => {
+  const t = S.topups.find((x) => x.id === id); if (!t) return;
+  const v = prompt(`Amount to add to ${t.driverName}'s wallet (PKR)?`, String(t.amount)); if (v === null) return;
+  const amt = Math.round(Number(v)); if (!(amt > 0 && amt <= 200000)) return alert('Enter a valid amount');
   try {
-    for (const u of drivers) {
-      const rs = await F.getDocs(F.query(col('rides'), F.where('driverId', '==', u.id)));
-      const done = rs.docs.map((d) => d.data()).filter((r) => r.status === 'COMPLETED');
-      const gross = done.reduce((a, r) => a + fare(r), 0);
-      const tx = await F.getDocs(F.collection(db, 'wallets', u.id, 'tx'));
-      const paid = tx.docs.map((d) => d.data()).filter((t) => t.type === 'COMMISSION_PAID').reduce((a, t) => a + num(t.amount), 0);
-      const fee = gross * rate() / 100;
-      S.dues.push({ id: u.id, name: u.name, phone: u.phone, trips: done.length, gross, fee, paid, due: fee - paid });
-    }
-    S.dues.sort((a, b) => b.due - a.due);
-  } catch (e) { S.err = e.message; }
-  render();
+    await F.runTransaction(db, async (tx) => {
+      const ref = docRef('topups', id); const snap = await tx.get(ref);
+      if (!snap.exists() || snap.data().status !== 'PENDING') throw new Error('This request was already handled.');
+      tx.update(ref, { status: 'APPROVED', approvedAmount: amt, reviewedAt: F.serverTimestamp() });
+      tx.set(docRef('wallets', t.driverId), { balance: F.increment(amt), updatedAt: F.serverTimestamp() }, { merge: true });
+      tx.set(F.doc(F.collection(db, 'wallets', t.driverId, 'tx')), { type: 'TOPUP', amount: amt, note: 'Top-up (' + (t.method || '') + ' ' + (t.reference || '') + ')', topupId: id, createdAt: F.serverTimestamp() });
+    });
+  } catch (e) { alert(e.message); }
 };
-window.recordPay = async (id) => {
-  const a = Number(prompt('Amount received from driver (PKR)?')); if (!(a > 0)) return;
-  try { await F.addDoc(F.collection(db, 'wallets', id, 'tx'), { type: 'COMMISSION_PAID', amount: a, note: 'Fee payment received', createdAt: F.serverTimestamp() }); await window.loadDues(); } catch (e) { alert(e.message); }
+window.rejectTopup = async (id) => {
+  const r = prompt('Reason for rejecting?'); if (r === null) return;
+  try { await F.updateDoc(docRef('topups', id), { status: 'REJECTED', rejectReason: r.slice(0, 200), reviewedAt: F.serverTimestamp() }); } catch (e) { alert(e.message); }
 };
+
+// ---------- money: driver wallets + manual wallet credit/debit ----------
+function vMoney() {
+  const drivers = S.users.filter((u) => u.role === 'DRIVER' && match(u, ['name', 'phone', 'plate']));
+  drivers.sort((a, b) => num(S.wallets[a.id]?.balance) - num(S.wallets[b.id]?.balance));
+  const total = Object.values(S.wallets).reduce((a, w) => a + num(w.balance), 0);
+  const low = S.users.filter((u) => u.role === 'DRIVER' && num(S.wallets[u.id]?.balance) < minBal()).length;
+  return `<h2>Money</h2><div class="grid" style="margin-top:10px"><div class="card stat"><div class="n">${money(total)}</div><div class="l">Total in driver wallets</div></div><div class="card stat"><div class="n">${low}</div><div class="l">Drivers below minimum (${money(minBal())})</div></div></div>
+  <h2 style="margin-top:18px">Driver wallets</h2>${searchBox('Search driver name, phone, plate')}
+  <div class="list">${drivers.map((u) => { const b = num(S.wallets[u.id]?.balance); return `<div class="card row sp"><div><b>${esc(u.name)}</b> ${b < minBal() ? pill('Low', 'bad') : ''}<div class="muted">${esc(u.phone || '')} · ${esc(u.plate || '')}</div></div><div class="row"><b style="color:${b < minBal() ? 'var(--red)' : 'var(--grn)'}">${money(b)}</b><button class="b g" onclick="openWallet('${u.id}')">Credit / Debit</button></div></div>`; }).join('') || '<div class="muted">No drivers</div>'}</div>
+  <h2 style="margin-top:22px">Rider wallets</h2><div class="muted">Search a rider to give credit (for example a referral reward).</div>
+  <div class="list">${S.q ? S.users.filter((u) => u.role === 'RIDER' && match(u, ['name', 'phone', 'email'])).slice(0, 10).map((u) => `<div class="card row sp"><div><b>${esc(u.name)}</b><div class="muted">${esc(u.phone || u.email || '')}</div></div><button class="b g" onclick="openWallet('${u.id}')">Wallet</button></div>`).join('') : '<div class="muted">Type a name above to find a rider</div>'}</div>`;
+}
 window.openWallet = async (id) => {
   const u = S.users.find((x) => x.id === id);
   modal('<div class="muted">Loading...</div>');
@@ -426,7 +447,7 @@ window.dlRides = async () => {
     const q = F.query(col('rides'), F.where('createdAt', '>=', from), F.where('createdAt', '<=', to), F.orderBy('createdAt', 'desc'), F.limit(3000));
     const s = await F.getDocs(q);
     const rows = [['id', 'date', 'status', 'rider', 'driver', 'pickup', 'dropoff', 'km', 'offered', 'final', 'fee', 'vehicle', 'cancelledBy', 'rating']];
-    s.docs.forEach((d) => { const r = d.data(); rows.push([d.id, fmt(r.createdAt), r.status, r.riderName, r.driverName, r.pickupText, r.dropText, r.distanceKm, r.offeredFare, r.finalFare, r.status === 'COMPLETED' ? (fare(r) * rate() / 100).toFixed(0) : '', r.vehicleType, r.cancelledBy, r.riderRating]); });
+    s.docs.forEach((d) => { const r = d.data(); rows.push([d.id, fmt(r.createdAt), r.status, r.riderName, r.driverName, r.pickupText, r.dropText, r.distanceKm, r.offeredFare, r.finalFare, r.status === 'COMPLETED' ? (r.commission ?? (fare(r) * rate() / 100).toFixed(0)) : '', r.vehicleType, r.cancelledBy, r.riderRating]); });
     download('safar-rides.csv', rows);
   } catch (e) { alert(e.message); }
 };
@@ -447,14 +468,22 @@ function vSettings() {
     <label class="muted">Per km<br><input id="p_${id}_perKm" type="number" step="any" style="width:90px" value="${val(id, 'perKm', k)}"></label>
     <label class="muted">Per min<br><input id="p_${id}_perMin" type="number" step="any" style="width:90px" value="${val(id, 'perMin', m)}"></label>
     <label class="muted">Minimum<br><input id="p_${id}_minFare" type="number" step="any" style="width:90px" value="${val(id, 'minFare', mn)}"></label></div></div>`).join('')}
-  <div class="card"><b>Safar fee (commission %)</b><div class="row" style="margin-top:8px"><input id="p_comm" type="number" step="any" style="width:90px" value="${esc(S.settings.commission ?? 10)}"> <span class="muted">% of every completed fare, collected from the driver</span></div></div>
+  <div class="card"><b>Safar fee (commission %)</b><div class="row" style="margin-top:8px"><input id="p_comm" type="number" step="any" style="width:90px" value="${esc(S.settings.commission ?? 10)}"> <span class="muted">% of every completed fare, taken automatically from the driver's wallet</span></div></div>
+  <div class="card"><b>Driver wallet</b><div class="row" style="margin-top:8px"><label class="muted">Minimum balance to go online (PKR)<br><input id="p_minbal" type="number" style="width:140px" value="${esc(S.settings.minBalance ?? 200)}"></label></div></div>
+  <div class="card"><b>Where drivers send top-up money</b><div class="muted">Shown in the driver app when they top up.</div><div class="list">
+    <input id="p_payName" class="full" placeholder="Account name" value="${esc(S.settings.payName ?? '')}">
+    <input id="p_payJazz" class="full" placeholder="JazzCash number" value="${esc(S.settings.payJazzcash ?? '')}">
+    <input id="p_payEasy" class="full" placeholder="Easypaisa number" value="${esc(S.settings.payEasypaisa ?? '')}">
+    <input id="p_payBank" class="full" placeholder="Bank name and IBAN (optional)" value="${esc(S.settings.payBank ?? '')}"></div></div>
   <button class="b" onclick="saveSettings()">Save settings</button></div>`;
 }
 window.saveSettings = async () => {
   const vehicles = {};
   for (const [id] of VEH) { vehicles[id] = {}; for (const k of ['base', 'perKm', 'perMin', 'minFare']) { const x = Number($(`p_${id}_${k}`).value); if (!(x >= 0)) return alert('Check ' + id + ' ' + k); vehicles[id][k] = x; } }
   const c = Number($('p_comm').value); if (!(c >= 0 && c <= 50)) return alert('Commission must be 0 to 50');
-  try { await F.setDoc(docRef('settings', 'pricing'), { vehicles, commission: c, updatedAt: F.serverTimestamp() }, { merge: true }); alert('Saved'); } catch (e) { alert(e.message); }
+  const mb = Number($('p_minbal').value); if (!(mb >= 0)) return alert('Minimum balance must be 0 or more');
+  const pay = { payName: $('p_payName').value.trim().slice(0, 80), payJazzcash: $('p_payJazz').value.trim().slice(0, 40), payEasypaisa: $('p_payEasy').value.trim().slice(0, 40), payBank: $('p_payBank').value.trim().slice(0, 120) };
+  try { await F.setDoc(docRef('settings', 'pricing'), { vehicles, commission: c, minBalance: mb, ...pay, updatedAt: F.serverTimestamp() }, { merge: true }); alert('Saved'); } catch (e) { alert(e.message); }
 };
 </script>
 </body>
